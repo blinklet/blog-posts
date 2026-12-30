@@ -4,13 +4,13 @@ https://www.arin.net/resources/manage/irr/?utm_source=chatgpt.com#submitting-rou
 
 
 
-# Emulating an IRR Database with IRRd, bgpq4, and Containerlab for BGP Prefix Filter Testing
+# Use IRRd, bgpq4, and Containerlab to simulate BGP Prefix Filtering
 
-Even today, Internet service providers (ISPs) make decisions about which BGP routing information to accept from their peers based on trust. 
+Internet service providers (ISPs) make decisions about which BGP routing information to accept from their peers based on trust and one of the most important tools they use to record who is trustworthy is the Internet Routing Registry (IRR). 
 
-One of the most important tools they use is the Internet Routing Registry (IRR). It is a public database in which network operators register which IP prefixes they are authorized to announce. ISPs periodically pull information about other operators' prefixes from IRRs and use that information to build filters and access lists that help ensure they accept routes only from the operators authorized to announce those routes. 
+The IRR is a public database in which network operators register which IP prefixes they are authorized to announce. ISPs periodically pull information about other operators' prefixes from IRRs and use that information to build filters and access lists that help ensure they accept routes only from the operators authorized to announce those routes. 
 
-Obviously, building filters for thousands of routs requires automation. The standard tool for building these filters is [bgpq4](https://github.com/bgp/bgpq4), a command-line utility that queries IRR servers like [RADB](https://www.radb.net/) and generates router filter configurations automatically. Together, IRR data and bgpq4 form the most widely deployed BGP security mechanism on the Internet today. Yet, most network engineers have never set up an IRR server themselves, and many have never seen how bgpq4 queries translate into working router filters.
+Obviously, building filters for thousands of routes requires automation. The standard tool for building these filters is [bgpq4](https://github.com/bgp/bgpq4), a command-line utility that queries IRR servers like [RADB](https://www.radb.net/) and generates router filter configurations automatically. Together, IRR data and bgpq4 form the most widely-deployed BGP security mechanism on the Internet today. Yet, most network engineers have never set up an IRR server themselves and, outside the ISP and Internet peering communities, many have never seen how bgpq4 queries translate into working router filters.
 
 In this post, I will show you how to run your own IRR server using [IRRd (Internet Routing Registry Daemon)](https://irrd.readthedocs.io/en/stable/), the same software that powers production registries like RADB, entirely inside a [Containerlab](https://containerlab.dev/) lab environment. I will populate the IRR database with routing policy objects for a small four-AS network, use bgpq4 to generate [FRR](https://frrouting.org/) prefix-list filters from that data, and then demonstrate how those filters prevent a BGP peer from announcing prefixes it does not own.
 
@@ -18,7 +18,7 @@ Running your own IRRd instance means you can experiment freely with real-world B
 
 By the end of this post, you will have a fully reproducible lab that demonstrates the complete IRR-based filtering workflow: from registering routing policy objects, to generating filters with bgpq4, to blocking an unauthorized BGP announcement.
 
-## Background: IRR, IRRd, and bgpq4
+## Background: IRR, IRRd, bgpq4, and Containerlab
 
 Before building the lab, it helps to understand the four components we will be working with: the Internet Routing Registry system, the language used to describe routing policy, the server software that hosts the registry, and the tool that turns registry data into router configurations.
 
@@ -52,6 +52,11 @@ $ bgpq4 -h 142.248.64.2 -S LABRIR -l AS100-IN AS100
 
 This tells bgpq4 to connect to the IRR server at `142.248.64.2`, query the `LABRIR` source, find all prefixes that AS100 is authorized to originate, and output an FRR-compatible prefix-list named `AS100-IN`. The result is a set of `ip prefix-list` statements that you can paste directly into an FRR router's configuration.
 
+### What is Containerlab?
+
+[Containerlab](https://containerlab.dev/) is a network emulator use to create complex network scenarios on your local computer for testing and analysis. I've [written about Containerlab in previous posts](https://brianlinkletter.com/2026/03/containerlab-network-emulator-v0-73-review/) so, if you are not already familiar with it, I encourage you to read my [blog posts about Containerlab](https://brianlinkletter.com/tag/Containerlab/).
+
+
 ### How the pieces fit together
 
 The workflow mirrors what real-world network operators do every day:
@@ -64,7 +69,7 @@ The only difference in our lab is that all three components — the IRR server, 
 
 ## Lab Architecture
 
-The lab uses four autonomous systems connected in a hub-and-spoke topology, with Transit providers (AS300 and AS400) at the center and two ISPs (AS100 and AS200) as peers. An IRRd server is attached to AS400's network, just as a real IRR server like RADB would be reachable over the Internet.
+The lab uses four autonomous systems connected in a linear topology, with Transit providers (AS300 and AS400) at the center and two ISPs (AS100 and AS200) as transit customers. An IRRd server is attached to AS400's network, simulating a real IRR server like RADB.
 
 ```
       ┌─────────┐    ┌───────────┐    ┌───────────┐    ┌─────────┐
@@ -95,7 +100,7 @@ The lab completely self-contained so you may use any IP addressing scheme you wi
 | IRRd | — | IRR database server | — |
 | bgpq4 | — | Utility container running bgpq4 | — |
 
-When possible, I still like to use the [RFC1918](https://datatracker.ietf.org/doc/html/rfc1918) and [RFC5737](https://datatracker.ietf.org/doc/html/rfc5737) address spaces (private and documentation IP addresses). But, in this case, I chose to use assigned address space because
+When possible, I still like to use the [RFC1918](https://datatracker.ietf.org/doc/html/rfc1918) and [RFC5737](https://datatracker.ietf.org/doc/html/rfc5737) address spaces (private and documentation IP addresses). But, in this case, I chose to use assigned address space because it better illustrates real-world operation.
 
 ### Interconnect Addressing
 
@@ -126,34 +131,23 @@ Specific addressable nodes use IP addresses from the IP address range of their A
 
 IRRd does not publish an official Docker image. So, I created an IRRd image and published it to Docker Hub. The image is [blinklet/irrd-lab](https://hub.docker.com/r/blinklet/irrd-lab)
 
-The IRRd-lab image runs PostgreSQL, Redis, and IRRd together in a single "all-in-one" container. Bundling multiple services into one container is not the recommended Docker pattern for production, but it is pragmatic for a lab. It keeps the Containerlab topology file simple (one node instead of three) and lets a single `containerlab deploy` command bring up the entire environment. In production, IRRd, PostgreSQL, and Redis would each run in separate containers.
+The IRRd-lab image runs PostgreSQL, Redis, and IRRd together in a single "all-in-one" container. Bundling multiple services into one container is not the recommended Docker pattern for production but it is pragmatic for a lab. It keeps the Containerlab topology file simple (one node instead of three) and lets a single `containerlab deploy` command bring up the entire environment. In production, IRRd, PostgreSQL, and Redis would each run in separate containers.
 
 See my previous post about [building an IRRd container](https://brianlinkletter.com/2026/03/building-irrd-and-bgpq4-docker-containers-for-network-labs/) for more information about the IRRd container setup and configuration.
 
 #### bgpq4 Container
 
-Similarly, I built and published a bgpq4 container image to Dicker Hub. The bgpq4 image is [blinklet/bgpq4-utils](https://hub.docker.com/r/blinklet/bgpq4-utils).
+Similarly, I built and published a bgpq4 container image to Docker Hub. The bgpq4 image is [blinklet/bgpq4-utils](https://hub.docker.com/r/blinklet/bgpq4-utils).
 
 The bgpq4 utility container is a lightweight Debian container with the `bgpq4` package installed, and some other network tools. It can serve as a "network management workstation" for AS300 in this scenario.
 
 #### FRR Container
 
-The routers in this network lab will run the Free Range Routing (FRR) image. The official FRR container images are at [https://quay.io/repository/frrouting](https://quay.io/repository/frrouting). In this scenario, we'll use the image tagged *10.6.0*.
-
-
-
-
-
-
-
-
-
-
-
+The routers in this network lab will run the Free Range Routing (FRR) image. The official Containerlab FRR images are at [https://quay.io/repository/frrouting/frr](https://quay.io/repository/frrouting/frr?tab=tags). In this scenario, we'll use the image tagged *containerlab-10.7.1*.
 
 ## Building the Containerlab BGP Network
 
-Now we can now assemble everything into a single Containerlab topology. Once the Contaonerlab topology file is created, one command will bring up four FRR routers, the IRRd server, and the bgpq4 utility container, establishing a working BGP network that we can then protect with prefix filters generated from data in the IRRd server.
+Now we can now assemble everything into a single Containerlab topology. Once the Containerlab topology file is created, one command will bring up four FRR routers, the IRRd server, and the bgpq4 utility container, establishing a working BGP network that we can then protect with prefix filters generated from data in the IRRd server.
 
 ### Containerlab Topology File
 
@@ -249,7 +243,7 @@ topology:
 
 A few things to note in this topology:
 
-- The four FRR nodes use the official `quay.io/frrouting/frr:10.6.0` image. The `binds:` stanzas inject the *daemons* and *frr.conf* files directly into each container at startup.
+- The four FRR nodes use the official `quay.io/frrouting/frr:containerlab-10.7.1` image. The `binds:` stanzas inject the *daemons* and *frr.conf* files directly into each container at startup.
 - The `exec:` stanzas assign IP addresses to the loopback and point-to-point interfaces. FRR's *zebra* daemon picks up these addresses from the Linux kernel and makes them available for BGP to announce.
 - The **IRRd node** uses our custom `irrd-lab` image. A single default route via AS400 (142.248.64.3) gives IRRd full reachability to all other nodes through AS400's BGP routing table.
 - The **bgpq4 node** uses the `bgpq4-utils` image. It has a single point-to-point link to AS300 (eth3) and a default route pointing to AS300 at 142.248.48.1. AS300 and AS400 carry reachability to the IRRd subnet (142.248.64.0/20) in their BGP tables, so bgpq4 can reach IRRd at 142.248.64.2 by routing through AS300 and then AS400.
@@ -272,6 +266,28 @@ zebra=yes
 Only *bgpd* (for BGP) and *zebra* (for the kernel interface) are needed.
 
 #### AS100 — ISP-A (Legitimate Prefix Holder)
+
+```
+Fix the eBGP policy requirement
+This is the most important FRR configuration issue.
+
+All four routers use:
+frr defaults traditional
+
+Under the traditional defaults, FRR requires explicit inbound and outbound policies on eBGP sessions. Without those policies, BGP sessions can establish successfully while exchanging no prefixes. FRR latest documentation
+
+For your deliberately unprotected baseline, add the following command to every router's BGP configuration:
+no bgp ebgp-requires-policy
+
+For example:
+router bgp 300
+ bgp router-id 142.248.48.100
+ no bgp ebgp-requires-policy
+
+I would explicitly explain this command in the blog. It provides an opportunity to introduce RFC 8212 and explain why modern BGP implementations require explicit routing policies.
+
+Later, you can apply your generated prefix lists without changing this setting.
+```
 
 AS100 announces 130.12.16.0/20 and peers with Transit-1 (AS300). Create *irrd-lab/configs/as100/frr.conf*:
 

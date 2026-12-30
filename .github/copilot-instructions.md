@@ -32,7 +32,7 @@ This workspace contains work-in-progress posts for the blog [brianlinkletter.com
 ### Structure and Format
 - Start posts with a brief introduction explaining what the reader will learn
 - Use the `<!--more-->` tag after the introduction for WordPress excerpt handling
-- Break content into **clear sections with descriptive headings** (H2, H3)
+- Break content into **clear sections with descriptive headings** (H3, H4)
 - Include **code examples** with proper syntax highlighting using fenced code blocks
 - Provide **step-by-step instructions** with numbered or bulleted lists where appropriate
 - Include **screenshots and diagrams** to illustrate concepts (store in `./Images/` subdirectory)
