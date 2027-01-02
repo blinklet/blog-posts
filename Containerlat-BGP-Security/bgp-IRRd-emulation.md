@@ -12,7 +12,7 @@ The IRR is a public database in which network operators register which IP prefix
 
 Obviously, building filters for thousands of routes requires automation. The standard tool for building these filters is [bgpq4](https://github.com/bgp/bgpq4), a command-line utility that queries IRR servers like [RADB](https://www.radb.net/) and generates router filter configurations automatically. Together, IRR data and bgpq4 form the most widely-deployed BGP security mechanism on the Internet today. Yet, most network engineers have never set up an IRR server themselves and, outside the ISP and Internet peering communities, many have never seen how bgpq4 queries translate into working router filters.
 
-In this post, I will show you how to run your own IRR server using [IRRd (Internet Routing Registry Daemon)](https://irrd.readthedocs.io/en/stable/), the same software that powers production registries like RADB, entirely inside a [Containerlab](https://containerlab.dev/) lab environment. I will populate the IRR database with routing policy objects for a small four-AS network, use bgpq4 to generate [FRR](https://frrouting.org/) prefix-list filters from that data, and then demonstrate how those filters prevent a BGP peer from announcing prefixes it does not own.
+In this post, I will show you how to run your own IRR server using [IRRd (Internet Routing Registry Daemon)](https://irrd.readthedocs.io/en/stable/), the same software that powers public registries like RADB, entirely inside a [Containerlab](https://containerlab.dev/) lab environment. I will populate the IRR database with routing policy objects for a small four-AS network, use bgpq4 to generate [FRR](https://frrouting.org/) prefix-list filters from that data, and then demonstrate how IRR-based prefix filters enable a BGP router to reject route announcements for prefixes its neighbor is not authorized to advertise.
 
 Running your own IRRd instance means you can experiment freely with real-world BGP scenarios. You can register any prefix, create any AS number, and test filter behavior without touching production infrastructure. Everything runs locally in a network emulator on a single Linux host.
 
@@ -24,7 +24,7 @@ Before building the lab, it helps to understand the four components we will be w
 
 ### What is an Internet Routing Registry?
 
-An Internet Routing Registry (IRR) is a database in which network operators publish information about their routing policy. The data is expressed in a format called Routing Policy Specification Language, or RPSL, defined in [RFC 2622](https://www.rfc-editor.org/rfc/rfc2622). The most important object types for prefix filtering are:
+An Internet Routing Registry (IRR) is a database in which network operators publish information about their routing policies. The data is expressed in a format called Routing Policy Specification Language, or RPSL, defined in [RFC 2622](https://www.rfc-editor.org/rfc/rfc2622). The most important object types for prefix filtering are:
 
 - **route** objects map an IP prefix to the AS number authorized to originate it. For example, "198.51.100.0/24 is originated by AS100"
 - **aut-num** objects  describe an autonomous system and its peering policies
@@ -243,12 +243,11 @@ topology:
 
 A few things to note in this topology:
 
-- The four FRR nodes use the official `quay.io/frrouting/frr:containerlab-10.7.1` image. The `binds:` stanzas inject the *daemons* and *frr.conf* files directly into each container at startup.
-- The `exec:` stanzas assign IP addresses to the loopback and point-to-point interfaces. FRR's *zebra* daemon picks up these addresses from the Linux kernel and makes them available for BGP to announce.
+- The four FRR nodes use the official `quay.io/frrouting/frr:containerlab-10.7.1` image.
 - The **IRRd node** uses our custom `irrd-lab` image. A single default route via AS400 (142.248.64.3) gives IRRd full reachability to all other nodes through AS400's BGP routing table.
 - The **bgpq4 node** uses the `bgpq4-utils` image. It has a single point-to-point link to AS300 (eth3) and a default route pointing to AS300 at 142.248.48.1. AS300 and AS400 carry reachability to the IRRd subnet (142.248.64.0/20) in their BGP tables, so bgpq4 can reach IRRd at 142.248.64.2 by routing through AS300 and then AS400.
-- AS300 (Transit-1) has **three** interfaces: eth1 to AS100, eth2 to AS400, and eth3 to the bgpq4 utility container.
-- AS400 (Transit-2) has **three** interfaces: eth1 to AS200, eth2 to AS300, and eth3 to the IRRd server.
+- AS300 (Transit-1) has three interfaces: *eth1* to AS100, *eth2* to AS400, and *eth3* to the bgpq4 utility container.
+- AS400 (Transit-2) has three interfaces: *eth1* to AS200, *eth2* to AS300, and *eth3* to the IRRd server.
 
 ### FRR Configuration Files
 

@@ -18,7 +18,7 @@ This is the **first post** in a series leading to a comprehensive BGP security l
 
 ## Executive Summary
 
-This post will show readers how to run [IRRd (Internet Routing Registry Daemon)](https://irrd.readthedocs.io/en/stable/) along with its PostgreSQL and Redis dependencies entirely within a Containerlab topology, populate it with RPSL route objects that represent a small lab network, and then use [bgpq4](https://github.com/bgp/bgpq4) to query the local IRRd instance and generate FRR prefix-list filters. The generated filters are applied to a small three-AS BGP network — all managed by a single Containerlab topology file — to demonstrate how IRR-based prefix filtering prevents a peer from announcing prefixes it does not own.
+This post will show readers how to run [IRRd (Internet Routing Registry Daemon)](https://irrd.readthedocs.io/en/stable/) entirely within a Containerlab topology, populate it with RPSL route objects that represent a small lab network, and then use [bgpq4](https://github.com/bgp/bgpq4) to query the local IRRd instance and generate FRR prefix-list filters. The generated filters are applied to a small four-AS BGP network — all managed by a single Containerlab topology file — to demonstrate how IRR-based prefix filtering enables a BGP router to reject route announcements for prefixes its neighbors are not authorized to advertise.
 
 ---
 
@@ -27,7 +27,7 @@ This post will show readers how to run [IRRd (Internet Routing Registry Daemon)]
 - Network engineers learning BGP security best practices
 - Students and researchers studying Internet routing registry infrastructure
 - Network operators who want to understand how bgpq4 and IRRd work together
-- Readers of the existing Containerlab blog post who want to go deeper into BGP security
+- Readers of the existing Containerlab blog posts who want to go deeper into BGP security
 
 ---
 
@@ -61,7 +61,9 @@ This post will show readers how to run [IRRd (Internet Routing Registry Daemon)]
 ### Part 2: Background — IRRd, RPSL, and bgpq4 (500–600 words)
 
 **Goals:**
-- Give readers enough theory to understand the lab, without duplicating the comprehensive BGP security explainer already in the companion post
+- Give readers enough theory to understand the lab, without duplicating the comprehensive BGP security explainer already in the following companion posts:
+* https://brianlinkletter.com/2026/02/bgp-hijack-with-kathara-network-emulator/
+* https://brianlinkletter.com/2026/03/building-irrd-and-bgpq4-docker-containers-for-network-labs/
 
 **Topics:**
 
@@ -72,9 +74,9 @@ This post will show readers how to run [IRRd (Internet Routing Registry Daemon)]
    - Network operators query IRRs to learn which prefixes each peer AS is authorized to announce
 
 2. **What is IRRd?**
-   - Open-source IRR daemon, version 4.5.0 (February 2026), maintained by Reliably Coded / NTT / ARIN / community
+   - Open-source IRR daemon, maintained by Reliably Coded / NTT / ARIN / community
    - Provides a WHOIS query interface on port 43 (the query protocol that bgpq4 speaks)
-   - Stores RPSL objects in a PostgreSQL database, uses Redis for inter-process communication
+   - Stores RPSL objects
    - Can operate as an authoritative source (accept local submissions) or mirror external IRR databases
    - For our lab, we will configure a single authoritative source and load objects locally
 
